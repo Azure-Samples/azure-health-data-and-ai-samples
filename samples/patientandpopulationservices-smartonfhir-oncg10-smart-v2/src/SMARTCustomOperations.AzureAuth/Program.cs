@@ -81,6 +81,11 @@ namespace SMARTCustomOperations.AzureAuth
                     });
                     services.AddScoped<ContextCacheService>();
 
+                    // Custom claims provider endpoint for the launch patient
+                    services.AddSingleton<IPatientClaimTokenValidator>(sp =>
+                        new PatientClaimTokenValidator(config, sp.GetRequiredService<ILogger<PatientClaimTokenValidator>>()));
+                    services.AddScoped<PatientClaimService>();
+
                     //services.AddSingleton<IConnectionMultiplexer>(sp => 
                     //    ConnectionMultiplexer.Connect(config.CacheConnectionString));
 

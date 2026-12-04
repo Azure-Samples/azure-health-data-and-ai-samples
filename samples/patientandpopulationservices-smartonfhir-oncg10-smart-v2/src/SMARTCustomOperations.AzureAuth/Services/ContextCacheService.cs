@@ -27,6 +27,15 @@ namespace SMARTCustomOperations.AzureAuth.Services
             _cache = cache;
         }
 
+        /// <summary>
+        /// Cache key for a launch. Scoped to the client application when known, so launches of
+        /// different apps by the same user do not overwrite each other.
+        /// </summary>
+        public static string GetLaunchCacheKey(string userId, string? clientId)
+        {
+            return string.IsNullOrEmpty(clientId) ? userId : $"{userId}:{clientId.ToLowerInvariant()}";
+        }
+
         public async Task<LaunchCacheObject> GetLaunchCacheObjectAsync(string key)
         {
             return await _cache.GetAsync<LaunchCacheObject>(key);

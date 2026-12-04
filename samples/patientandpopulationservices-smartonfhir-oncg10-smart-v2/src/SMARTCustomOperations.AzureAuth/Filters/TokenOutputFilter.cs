@@ -62,7 +62,15 @@ namespace SMARTCustomOperations.AzureAuth.Filters
                 // Add launch information from cache if exists
                 if (tokenResponse.UserId is not null)
                 {
-                    var cachedLaunchInfo = await _cacheService.GetLaunchCacheObjectAsync(tokenResponse.UserId);
+                    // Launches are cached per client application. Fall back to the user-only key written by older frontends.
+                    var launchCacheKey = ContextCacheService.GetLaunchCacheKey(tokenResponse.UserId, tokenResponse.AppId);
+                    var cachedLaunchInfo = await _cacheService.GetLaunchCacheObjectAsync(launchCacheKey);
+                    if (cachedLaunchInfo is null && launchCacheKey != tokenResponse.UserId)
+                    {
+                        launchCacheKey = tokenResponse.UserId;
+                        cachedLaunchInfo = await _cacheService.GetLaunchCacheObjectAsync(launchCacheKey);
+                    }
+
                     if (cachedLaunchInfo?.LaunchProperties is not null)
                     {
                         foreach (var launchProperty in cachedLaunchInfo.LaunchProperties)
@@ -70,7 +78,7 @@ namespace SMARTCustomOperations.AzureAuth.Filters
                             tokenResponse.AddCustomProperty(launchProperty.Key, launchProperty.Value);
                         }
 
-                        await _cacheService.RemoveLaunchCacheObjectAsync(tokenResponse.UserId);
+                        await _cacheService.RemoveLaunchCacheObjectAsync(launchCacheKey);
                     }
                     else if (_configuration.Debug)
                     {

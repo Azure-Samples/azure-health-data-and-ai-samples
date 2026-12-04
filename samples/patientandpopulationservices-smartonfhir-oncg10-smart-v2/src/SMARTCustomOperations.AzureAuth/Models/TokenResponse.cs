@@ -83,7 +83,8 @@ namespace SMARTCustomOperations.AzureAuth.Models
                     if (_tokenResponseDict.ContainsKey("access_token"))
                     {
                         JwtSecurityToken parsedAccessToken = new JwtSecurityToken(_tokenResponseDict["access_token"].ToString());
-                        _appId = parsedAccessToken.Claims.FirstOrDefault(x => x.Type == "appid")?.Value;
+                        // "appid" in v1 access tokens, "azp" in v2 access tokens.
+                        _appId = parsedAccessToken.Claims.FirstOrDefault(x => x.Type == "appid" || x.Type == "azp")?.Value;
                     }
                 }
                 

@@ -97,3 +97,10 @@ To find out more, information, check out:
 <br /><details><summary>Click to expand and see screenshots.</summary>
 ![](./images/troubleshooting/FrontendLoginError.png)
 </details>
+
+### Sign-in fails for every application after enabling the Patient Claim Provider
+- When the optional [Patient Claim Provider](./ad-apps/patient-claim-provider.md) is active, Microsoft Entra ID calls the auth Function App before it issues any token for the FHIR Resource application. If that call fails or times out, no token is issued and the application receives a generic error.
+- Follow below steps to resolve this issue
+  - Open **Microsoft Entra ID** → **Enterprise applications** → **Sign-in logs**, select the failed sign-in and check the **Authentication Events** tab for the error code.
+  - Check the auth Function App logs in Application Insights for `Patient claim callout rejected` (the caller's token was not accepted; verify the `AZURE_PatientClaimProviderAppId` application setting) or for a slow first request after the app was idle.
+  - To restore sign-in immediately, run `scripts/Remove-PatientClaimProvider.ps1`. It removes the authentication event listener first.

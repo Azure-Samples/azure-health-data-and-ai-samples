@@ -14,6 +14,22 @@ namespace SMARTCustomOperations.AzureAuth.Models
 
         public string? Launch { get; set; }
 
+        /// <summary>
+        /// Application (client) id of the SMART app the launch is for.
+        /// </summary>
+        public string? ClientId { get; set; }
+
+        /// <summary>
+        /// Patient id the custom claims provider may emit as the "patient" access token claim.
+        /// Always set by the server; a value supplied by the caller is overwritten.
+        /// </summary>
+        public string? PatientClaim { get; set; }
+
+        /// <summary>
+        /// When the launch was cached (UTC). Set by the server.
+        /// </summary>
+        public DateTimeOffset? CreatedOn { get; set; }
+
         [JsonIgnore]
         public Dictionary<string, string>? LaunchProperties { 
             get 
