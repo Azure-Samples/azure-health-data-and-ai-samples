@@ -1,0 +1,24 @@
+[
+  {
+    "allowedMemberTypes": [
+      "Application"
+    ],
+    "description": "system.all.read",
+    "displayName": "system.all.read",
+    "id": "446c1a33-8f34-43b3-855c-db21aab2889f",
+    "isEnabled": true,
+    "origin": "Application",
+    "value": "system.all.read"
+  },
+  {
+    "allowedMemberTypes": [
+      "Application"
+    ],
+    "description": "Allows an application to read and search all resources (SMART v2 system/*.rs).",
+    "displayName": "system.all.rs",
+    "id": "1291a899-1b29-4d6a-b141-dc167d1fd91b",
+    "isEnabled": true,
+    "origin": "Application",
+    "value": "system.all.rs"
+  }
+]
