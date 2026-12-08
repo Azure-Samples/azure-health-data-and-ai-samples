@@ -111,22 +111,26 @@ namespace SMARTCustomOperations.AzureAuth.Services
 
         /// <summary>
         /// Persists the user's picker selection. Only removals are honored here: Entra will re-prompt
-        /// (or the picker will PATCH) for anything the user adds. The grant is deleted or updated
-        /// per resource.
+        /// for anything the user adds. Grants are resolved server-side for the signed-in user and the
+        /// requesting app; client-supplied grant ids are ignored so a caller can only change their own consent.
         /// </summary>
         public async Task PersistAppConsentScopeIfRemoval(AppConsentInfo consentInfo, string userId)
         {
-            _ = userId; // parameter retained for parity with the reference API; grant id already identifies the user.
+            var requestingServicePrincipal = await GetRequestingServicePrincipal(consentInfo.ApplicationId!);
+            var userGrants = await GetUserAppOAuth2PermissionGrants(requestingServicePrincipal.Id!, userId);
 
-            foreach (var resourceId in consentInfo.Scopes.Select(x => x.ResourceId).Distinct())
+            foreach (var resourceId in consentInfo.Scopes.Select(x => x.ResourceId).Where(x => !string.IsNullOrEmpty(x)).Distinct())
             {
-                var resourceScopes = consentInfo.Scopes.Where(x => x.ResourceId == resourceId).ToList();
-                var scopeString = string.Join(" ", resourceScopes.Where(x => x.Consented).Select(x => x.Name));
-                if (resourceScopes.Any(x => x.ConsentId is not null))
+                var grant = userGrants.SingleOrDefault(x => string.Equals(x.ResourceId, resourceId, StringComparison.OrdinalIgnoreCase));
+                if (grant is null)
                 {
-                    var consentId = resourceScopes.First(x => x.ConsentId is not null).ConsentId!;
-                    await UpdateUserAppOAuth2PermissionGrantIfRemovalNeeded(consentId, scopeString);
+                    continue;
                 }
+
+                var scopeString = string.Join(" ", consentInfo.Scopes
+                    .Where(x => x.ResourceId == resourceId && x.Consented)
+                    .Select(x => x.Name));
+                await DeleteUserGrantIfRemovalNeeded(grant, scopeString, userId, requestingServicePrincipal.Id!, resourceId!);
             }
         }
 
@@ -218,17 +222,26 @@ namespace SMARTCustomOperations.AzureAuth.Services
             return permissionPage!.Value!.ToList();
         }
 
-        private async Task UpdateUserAppOAuth2PermissionGrantIfRemovalNeeded(string grantId, string scope)
+        private async Task DeleteUserGrantIfRemovalNeeded(OAuth2PermissionGrant grant, string scope, string userId, string clientServicePrincipalId, string resourceId)
         {
-            var existingGrant = await _graphServiceClient.Oauth2PermissionGrants[grantId].GetAsync();
-            var existingScopes = existingGrant!.Scope!.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            // Defense in depth: never delete a grant that is not this user's own consent to this app and resource.
+            if (!string.Equals(grant.ConsentType, "Principal", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(grant.PrincipalId, userId, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(grant.ClientId, clientServicePrincipalId, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(grant.ResourceId, resourceId, StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning("Refusing to modify OAuth2PermissionGrant {GrantId}: it does not belong to the caller.", grant.Id);
+                throw new UnauthorizedAccessException("Grant does not belong to the caller.");
+            }
+
+            var existingScopes = (grant.Scope ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var newScopes = scope.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
             // Only handle removals; Entra will re-prompt for additions on the next authorize.
             if (existingScopes.Except(newScopes, StringComparer.OrdinalIgnoreCase).Any())
             {
-                _logger.LogInformation("Deleting OAuth2PermissionGrant {GrantId} to narrow scopes to {Scope}", grantId, scope);
-                await _graphServiceClient.Oauth2PermissionGrants[grantId].DeleteAsync();
+                _logger.LogInformation("Deleting OAuth2PermissionGrant {GrantId} to narrow scopes to {Scope}", grant.Id, scope);
+                await _graphServiceClient.Oauth2PermissionGrants[grant.Id!].DeleteAsync();
             }
         }
     }

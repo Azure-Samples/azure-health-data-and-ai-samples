@@ -1951,6 +1951,10 @@
           {
             "reference": "Practitioner/PractitionerA1",
             "display": "Dr. Melvin857 Torp761"
+          },
+          {
+            "reference": "Organization/OrganizationA",
+            "display": "Acme Labs"
           }
         ],
         "result": [
@@ -2210,6 +2214,10 @@
           {
             "reference": "Practitioner/PractitionerA1",
             "display": "Dr. Melvin857 Torp761"
+          },
+          {
+            "reference": "Organization/OrganizationA",
+            "display": "Acme Labs"
           }
         ],
         "result": [

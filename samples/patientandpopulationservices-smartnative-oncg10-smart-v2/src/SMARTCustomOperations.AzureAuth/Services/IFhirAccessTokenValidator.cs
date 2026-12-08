@@ -11,7 +11,7 @@ namespace SMARTCustomOperations.AzureAuth.Services
     /// Result of validating a FHIR access token: the validated principal and the stable
     /// client identity used to scope bulk export jobs and files.
     /// </summary>
-    public sealed record FhirTokenValidationResult(ClaimsPrincipal Principal, string ClientId);
+    public sealed record FhirTokenValidationResult(ClaimsPrincipal Principal, string ClientId, DateTimeOffset ExpiresUtc);
 
     /// <summary>
     /// Cryptographically validates the access tokens that backend clients present to the

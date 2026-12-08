@@ -121,7 +121,7 @@ resource authCustomOperationAppSettings 'Microsoft.Web/sites/config@2020-12-01' 
     AZURE_BackendServiceKeyVaultStore: backendServiceVaultName
     AZURE_ConsentPickerAudience: consentPickerAudience
     AZURE_ExportStorageBlobUri: exportStorageBlobUri
-    AZURE_Debug: 'true'
+    AZURE_Debug: 'false'
   }
 }
 

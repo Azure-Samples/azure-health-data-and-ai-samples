@@ -87,6 +87,9 @@ namespace SMARTCustomOperations.AzureAuth.Models
 
         public IEnumerable<string> Scopes => GetScopes();
 
+        public string? RefreshToken =>
+            _tokenResponseDict.TryGetValue("refresh_token", out var value) ? value?.ToString() : null;
+
         public void AddCustomProperty(string key, object value)
         {
             _tokenResponseDict[key] = value;

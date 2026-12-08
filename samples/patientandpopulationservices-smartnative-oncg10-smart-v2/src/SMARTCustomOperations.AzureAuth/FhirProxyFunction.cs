@@ -94,6 +94,18 @@ namespace SMARTCustomOperations.AzureAuth
                 return await BuildCapabilityStatementResponseAsync(req);
             }
 
+            // Token revocation: reject requests presenting a blocklisted (revoked) access token before
+            // any FHIR or bulk export handling. Entra cannot natively revoke access tokens, so this
+            // gateway-side check enforces revocation.
+            if (await IsRevokedTokenAsync(req))
+            {
+                _logger.LogInformation("Rejecting request with revoked access token.");
+                var revoked = req.CreateResponse(HttpStatusCode.Unauthorized);
+                AddCorsHeaders(req, revoked);
+                revoked.Headers.Add("WWW-Authenticate", "Bearer error=\"invalid_token\", error_description=\"Token has been revoked\"");
+                return revoked;
+            }
+
             // SMART Backend Services bulk data export (Group $export kickoff, status, delete).
             // Only intercepted when export storage is configured (Entra mode); otherwise the
             // request falls through to the generic FHIR proxy below.
@@ -112,18 +124,6 @@ namespace SMARTCustomOperations.AzureAuth
             }
 
             _logger.LogInformation("FHIR proxy: {Method} /{Path}", req.Method, path);
-
-            // Token revocation: reject FHIR requests presenting a blocklisted (revoked) access
-            // token before forwarding to the FHIR Service. Entra cannot natively revoke access
-            // tokens, so this gateway-side check enforces revocation.
-            if (await IsRevokedTokenAsync(req))
-            {
-                _logger.LogInformation("Rejecting FHIR request with revoked access token.");
-                var revoked = req.CreateResponse(HttpStatusCode.Unauthorized);
-                AddCorsHeaders(req, revoked);
-                revoked.Headers.Add("WWW-Authenticate", "Bearer error=\"invalid_token\", error_description=\"Token has been revoked\"");
-                return revoked;
-            }
 
             var fhirBaseUrl = _config.FhirServerUrl?.TrimEnd('/');
             if (string.IsNullOrEmpty(fhirBaseUrl))
@@ -690,7 +690,7 @@ namespace SMARTCustomOperations.AzureAuth
 
             try
             {
-                var tokenId = RevocationKey.ForToken(token);
+                var tokenId = RevocationKey.ForAccessToken(token);
                 return await _tokenBlocklist.IsBlockedAsync(tokenId);
             }
             catch (Exception ex)

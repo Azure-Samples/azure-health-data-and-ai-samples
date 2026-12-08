@@ -76,9 +76,10 @@ namespace SMARTCustomOperations.AzureAuth.Services
             };
 
             ClaimsPrincipal principal;
+            SecurityToken validatedToken;
             try
             {
-                principal = _handler.ValidateToken(token, validationParameters, out _);
+                principal = _handler.ValidateToken(token, validationParameters, out validatedToken);
             }
             catch (Exception ex)
             {
@@ -92,7 +93,7 @@ namespace SMARTCustomOperations.AzureAuth.Services
                 throw new UnauthorizedAccessException("Access token does not identify a client (azp/appid).");
             }
 
-            return new FhirTokenValidationResult(principal, clientId);
+            return new FhirTokenValidationResult(principal, clientId, new DateTimeOffset(validatedToken.ValidTo, TimeSpan.Zero));
         }
 
         private static string? ExtractBearerToken(string? authorizationHeaderValue)

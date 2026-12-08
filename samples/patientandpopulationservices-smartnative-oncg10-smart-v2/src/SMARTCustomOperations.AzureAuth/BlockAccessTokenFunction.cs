@@ -12,66 +12,113 @@ using SMARTCustomOperations.AzureAuth.Services;
 namespace SMARTCustomOperations.AzureAuth
 {
     /// <summary>
-    /// Revokes (blocklists) an access token. The caller POSTs the raw access token in the request
-    /// body; the gateway extracts its unique token id (Entra "uti", or "jti" fallback) and records
-    /// it in the shared blocklist. Subsequent FHIR requests presenting the token are rejected with
-    /// 401 by the FHIR proxy.
+    /// Revokes (blocklists) a token. The caller POSTs the raw token in the request body. Microsoft
+    /// Entra cannot natively revoke a self-contained access token, so this gateway-side blocklist
+    /// provides the revocation behavior required by the SMART/ONC token revocation test.
     ///
-    /// Microsoft Entra cannot natively revoke a self-contained access token, so this gateway-side
-    /// blocklist provides the revocation behavior required by the SMART/ONC token revocation test.
-    /// Possession of the token is treated as authorization to revoke it (same model as the
-    /// reference sample's APIM block-access-token endpoint).
+    /// Possession of the genuine token is the authorization to revoke it. Access tokens are accepted
+    /// only after signature, issuer, audience and lifetime validation; refresh tokens are accepted
+    /// only if this gateway issued them. Anything else is rejected without writing to the store.
     /// </summary>
     public class BlockAccessTokenFunction
     {
+        // Generous upper bound for an Entra access token; anything larger is not a token we issue.
+        private const int MaxBodyChars = 32 * 1024;
+
+        // Revocation outlives the token's exp to cover downstream validators' clock-skew tolerance.
+        private static readonly TimeSpan ExpiryBuffer = TimeSpan.FromMinutes(5);
+
         private readonly ILogger<BlockAccessTokenFunction> _logger;
         private readonly ITokenBlocklistService _blocklist;
+        private readonly IFhirAccessTokenValidator? _accessTokenValidator;
 
-        public BlockAccessTokenFunction(ILogger<BlockAccessTokenFunction> logger, ITokenBlocklistService blocklist)
+        public BlockAccessTokenFunction(
+            ILogger<BlockAccessTokenFunction> logger,
+            ITokenBlocklistService blocklist,
+            IFhirAccessTokenValidator? accessTokenValidator = null)
         {
             _logger = logger;
             _blocklist = blocklist;
+            _accessTokenValidator = accessTokenValidator;
         }
 
         [Function("BlockAccessToken")]
         public async Task<HttpResponseData> Run(
             [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "api/block-access-token")] HttpRequestData req)
         {
-            var token = (await new StreamReader(req.Body).ReadToEndAsync())?.Trim();
+            var token = await ReadBoundedBodyAsync(req.Body);
+            if (token is null)
+            {
+                return await Text(req, HttpStatusCode.RequestEntityTooLarge, "Request body is too large.");
+            }
 
             // Allow the token to arrive either as the raw body or as a bare "Bearer <token>".
-            if (!string.IsNullOrEmpty(token) && token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            if (token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
             {
                 token = token.Substring("Bearer ".Length).Trim();
             }
 
             if (string.IsNullOrWhiteSpace(token))
             {
-                var bad = req.CreateResponse(HttpStatusCode.BadRequest);
-                await bad.WriteStringAsync("Request body must contain the access token to revoke.");
-                return bad;
+                return await Text(req, HttpStatusCode.BadRequest, "Request body must contain the token to revoke.");
             }
 
-            // Access tokens are JWTs (keyed by uti/jti); refresh tokens are opaque (keyed by hash).
-            // RevocationKey handles both so either token type can be revoked via this endpoint.
-            string tokenId;
+            var refreshTokenExpiry = await _blocklist.GetRefreshTokenExpiryAsync(token);
+            if (refreshTokenExpiry is not null)
+            {
+                await _blocklist.BlockAsync(RevocationKey.ForRefreshToken(token), refreshTokenExpiry.Value);
+                _logger.LogInformation("Refresh token revoked.");
+                return req.CreateResponse(HttpStatusCode.NoContent);
+            }
+
+            if (_accessTokenValidator is null)
+            {
+                return await Text(req, HttpStatusCode.BadRequest, "Token is not a valid access token or a refresh token issued by this gateway.");
+            }
+
+            FhirTokenValidationResult validated;
             try
             {
-                tokenId = RevocationKey.ForToken(token);
+                validated = await _accessTokenValidator.ValidateAsync(token);
             }
-            catch (Exception ex)
+            catch (UnauthorizedAccessException)
             {
-                _logger.LogWarning(ex, "Could not derive a revocation key for the provided token.");
-                var bad = req.CreateResponse(HttpStatusCode.BadRequest);
-                await bad.WriteStringAsync("Could not derive a revocation key for the provided token.");
-                return bad;
+                _logger.LogWarning("Revocation rejected: token is not a valid access token or a known refresh token.");
+                return await Text(req, HttpStatusCode.BadRequest, "Token is not a valid access token or a refresh token issued by this gateway.");
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogError(ex, "Revocation failed: token signing metadata unavailable.");
+                return await Text(req, HttpStatusCode.ServiceUnavailable, "Unable to validate the token right now. Try again later.");
             }
 
-            await _blocklist.BlockAsync(tokenId);
-            _logger.LogInformation("Token revoked (revocation key {TokenId}).", tokenId);
+            await _blocklist.BlockAsync(RevocationKey.ForAccessToken(token), validated.ExpiresUtc.Add(ExpiryBuffer));
+            _logger.LogInformation("Access token revoked for client {ClientId}.", validated.ClientId);
 
             // 204 No Content — matches the reference sample's revocation response.
             return req.CreateResponse(HttpStatusCode.NoContent);
+        }
+
+        // Returns the trimmed body, or null when it exceeds MaxBodyChars.
+        private static async Task<string?> ReadBoundedBodyAsync(Stream body)
+        {
+            using var reader = new StreamReader(body);
+            var buffer = new char[MaxBodyChars + 1];
+            var read = 0;
+            int count;
+            while (read < buffer.Length && (count = await reader.ReadAsync(buffer, read, buffer.Length - read)) > 0)
+            {
+                read += count;
+            }
+
+            return read > MaxBodyChars ? null : new string(buffer, 0, read).Trim();
+        }
+
+        private static async Task<HttpResponseData> Text(HttpRequestData req, HttpStatusCode status, string message)
+        {
+            var response = req.CreateResponse(status);
+            await response.WriteStringAsync(message);
+            return response;
         }
     }
 }

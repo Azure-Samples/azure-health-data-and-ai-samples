@@ -151,6 +151,12 @@ namespace SMARTCustomOperations.AzureAuth
                 return await Text(req, HttpStatusCode.BadRequest, "Body must include applicationId and scopes.");
             }
 
+            // applicationId is interpolated into a Graph $filter; accept only a GUID app id.
+            if (!Guid.TryParse(body.ApplicationId, out _))
+            {
+                return await Text(req, HttpStatusCode.BadRequest, "applicationId must be a GUID.");
+            }
+
             try
             {
                 await consentService.PersistAppConsentScopeIfRemoval(body, userId);
@@ -161,6 +167,16 @@ namespace SMARTCustomOperations.AzureAuth
             catch (ODataError odataEx)
             {
                 return await HandleGraphError(req, odataEx, "POST /api/appConsentInfo");
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "Forbidden consent change on POST /api/appConsentInfo.");
+                return await Text(req, HttpStatusCode.Forbidden, "You can only change your own consent.");
+            }
+            catch (ArgumentException ex)
+            {
+                _logger.LogWarning(ex, "Bad request on POST /api/appConsentInfo.");
+                return await Text(req, HttpStatusCode.BadRequest, ex.Message);
             }
         }
 

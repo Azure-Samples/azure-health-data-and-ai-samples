@@ -123,7 +123,7 @@ When deployment completes, `azd` writes outputs to `.azure/<env-name>/.env`, inc
 - `BackendServiceKeyVaultName` and `BackendServiceKeyVaultUri`
 - `ExportStorageAccountName` and `ExportStorageBlobUri`
 
-Before using the deployment outside controlled testing, set the Function App setting `AZURE_Debug` to `false` so internal exception details are not returned to callers.
+The deployment sets `AZURE_Debug` to `false` by default, with no deployment prompt. For temporary troubleshooting, go to **Azure Portal → Function App → Settings → Environment variables**, set `AZURE_Debug` to `true`, and apply the change (this restarts the app). Debug mode can expose sensitive information in responses and logs; set it back to `false` immediately after troubleshooting. Subsequent infrastructure deployments reset it to `false`.
 
 For subsequent code-only redeploys (no infrastructure changes), use:
 

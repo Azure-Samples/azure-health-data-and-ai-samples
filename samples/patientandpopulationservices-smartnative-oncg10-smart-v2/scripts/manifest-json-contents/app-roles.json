@@ -3,44 +3,22 @@
     "allowedMemberTypes": [
       "Application"
     ],
-    "description": "Allows a user to read, write, and export all resources in their compartment.",
-    "displayName": "user.all.all",
-    "id": "5a03b38d-4081-4265-9558-aab5f2b18b8b",
-    "isEnabled": true,
-    "origin": "Application",
-    "value": "user.all.all"
-  },
-  {
-    "allowedMemberTypes": [
-      "Application"
-    ],
-    "description": "Allows a user to read all resources in their compartment.",
-    "displayName": "user.all.read",
-    "id": "5a03b38d-4081-4265-9558-aab5f2a18b8b",
-    "isEnabled": true,
-    "origin": "Application",
-    "value": "user.all.read"
-  },
-  {
-    "allowedMemberTypes": [
-      "Application"
-    ],
-    "description": "Allows a user to search all resources in their compartment.",
-    "displayName": "user.all.rs",
-    "id": "f4c5c908-3ea6-4b41-8164-7f3abec967e5",
-    "isEnabled": true,
-    "origin": "Application",
-    "value": "user.all.rs"
-  },
-  {
-    "allowedMemberTypes": [
-      "Application"
-    ],
     "description": "system.all.read",
     "displayName": "system.all.read",
     "id": "446c1a33-8f34-43b3-855c-db21aab2889f",
     "isEnabled": true,
     "origin": "Application",
     "value": "system.all.read"
+  },
+  {
+    "allowedMemberTypes": [
+      "Application"
+    ],
+    "description": "Allows an application to read and search all resources (SMART v2 system/*.rs).",
+    "displayName": "system.all.rs",
+    "id": "1291a899-1b29-4d6a-b141-dc167d1fd91b",
+    "isEnabled": true,
+    "origin": "Application",
+    "value": "system.all.rs"
   }
 ]

@@ -184,6 +184,8 @@ Verify that the Function managed identity has:
 
 The signed-in administrator running the script must be allowed to assign Microsoft Graph application roles.
 
+If the response body is `You can only change your own consent.`, the gateway refused to modify a grant that is not the signed-in user's own delegated consent for the requesting app. Grants are resolved server-side for the caller; grant IDs sent by the browser are ignored.
+
 ### Bulk export kickoff, status, or file download fails
 
 For a new FHIR service created by this sample, `azd up` configures export storage and managed-identity RBAC automatically. Check:

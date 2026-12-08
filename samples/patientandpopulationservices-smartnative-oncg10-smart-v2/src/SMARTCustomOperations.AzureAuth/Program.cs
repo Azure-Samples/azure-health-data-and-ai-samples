@@ -131,18 +131,23 @@ namespace SMARTCustomOperations.AzureAuth
                         {
                             options.ConnectionString = config.CacheConnectionString;
                         });
+                        services.AddStackExchangeRedisCache(options =>
+                        {
+                            options.Configuration = config.CacheConnectionString;
+                        });
                         Console.WriteLine("Context cache: in-memory with Redis backing store.");
                     }
                     else
                     {
                         services.AddSingleton<ICacheBackingStoreProvider, InMemoryOnlyCacheBackingStoreProvider>();
+                        services.AddDistributedMemoryCache();
                         Console.WriteLine("Context cache: in-memory only (set AZURE_CacheConnectionString to add Redis backing).");
                     }
 
-                    // Token revocation blocklist (SMART/ONC token revocation). Reuses the shared
-                    // JsonObjectCache so it is distributed when Redis is configured. Entra cannot
-                    // natively revoke access tokens, so the gateway rejects blocklisted tokens on
-                    // FHIR requests. Registered in both IdP modes; keyed on the token's uti/jti.
+                    // Token revocation (SMART/ONC token revocation). Uses IDistributedCache so each
+                    // entry expires with its token; Redis-backed when AZURE_CacheConnectionString is
+                    // set, otherwise process-local. Entra cannot natively revoke access tokens, so the
+                    // gateway rejects blocklisted tokens on FHIR and bulk export requests.
                     services.AddScoped<ITokenBlocklistService, TokenBlocklistService>();
 
                     // Backend services (SMART v2 client_credentials + private_key_jwt).
@@ -171,13 +176,18 @@ namespace SMARTCustomOperations.AzureAuth
                         Console.WriteLine("Backend services proxy disabled. Set AZURE_BackendServiceKeyVaultStore to enable.");
                     }
 
+                    // Validates Entra access tokens for token revocation and bulk export.
+                    if (isEntraId)
+                    {
+                        services.AddSingleton<IFhirAccessTokenValidator, FhirAccessTokenValidator>();
+                    }
+
                     // SMART Backend Services bulk data export (FHIR Bulk Data / Inferno g10
                     // Multi-Patient Authorization and API). Enabled only on Entra with export
                     // storage configured. Provides group export kickoff, status polling with URL
                     // rewriting, and authenticated NDJSON file streaming.
                     if (isEntraId && config.ExportEnabled)
                     {
-                        services.AddSingleton<IFhirAccessTokenValidator, FhirAccessTokenValidator>();
                         services.AddSingleton<IExportFileService, BlobExportFileService>();
                         services.AddSingleton<IBulkExportService, BulkExportService>();
                         Console.WriteLine($"Bulk export enabled. Export storage: {config.ExportStorageBlobUri}");

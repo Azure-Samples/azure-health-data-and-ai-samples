@@ -27,14 +27,21 @@ namespace SMARTCustomOperations.AzureAuth.Filters
         private readonly AzureAuthOperationsConfig _configuration;
         private readonly IIdpStrategy _idpStrategy;
         private readonly ContextCacheService? _cacheService;
+        private readonly ITokenBlocklistService? _tokenBlocklist;
         private readonly string _id;
 
-        public TokenOutputFilter(ILogger<TokenOutputFilter> logger, AzureAuthOperationsConfig configuration, IIdpStrategy idpStrategy, ContextCacheService? cacheService = null)
+        public TokenOutputFilter(
+            ILogger<TokenOutputFilter> logger,
+            AzureAuthOperationsConfig configuration,
+            IIdpStrategy idpStrategy,
+            ContextCacheService? cacheService = null,
+            ITokenBlocklistService? tokenBlocklist = null)
         {
             _logger = logger;
             _configuration = configuration;
             _idpStrategy = idpStrategy;
             _cacheService = cacheService;
+            _tokenBlocklist = tokenBlocklist;
             _id = Guid.NewGuid().ToString();
         }
 
@@ -98,6 +105,21 @@ namespace SMARTCustomOperations.AzureAuth.Filters
                     catch (Exception cacheEx)
                     {
                         _logger?.LogWarning("Failed to retrieve launch context from cache for user {UserId}. Continuing without launch context. {Exception}", tokenResponse.UserId, cacheEx);
+                    }
+                }
+
+                // Remember refresh tokens issued through this gateway so only those can be revoked.
+                var refreshToken = tokenResponse.RefreshToken;
+                if (!string.IsNullOrEmpty(refreshToken) && _tokenBlocklist is not null)
+                {
+                    try
+                    {
+                        await _tokenBlocklist.RegisterRefreshTokenAsync(refreshToken);
+                    }
+                    catch (Exception registerEx)
+                    {
+                        // Do not fail token issuance; the refresh token just cannot be revoked later.
+                        _logger?.LogWarning(registerEx, "Failed to register issued refresh token for revocation.");
                     }
                 }
 

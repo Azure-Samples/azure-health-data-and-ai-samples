@@ -118,8 +118,8 @@ The gateway also caches the upstream discovery document so per-request token for
 | `/api/context-cache` | POST | Validates the launch initiator token and stores launch context against the authenticated user. Returns `204 No Content`. | EntraId |
 | `/api/ehr-launch` | GET | Built-in browser-based EHR launch initiator used by the sample and Inferno tests. | EntraId |
 | `/api/consent-ui` | GET | Built-in Entra consent picker page. | EntraId |
-| `/api/appConsentInfo` | GET, POST | Reads and narrows the authenticated user's delegated grants for the consent picker. Requires Function managed-identity Graph permissions. | EntraId |
-| `/api/block-access-token` | POST | Revokes an access token. The body is the raw access token; the gateway blocklists its `uti`/`jti` so the FHIR proxy rejects it with 401. Advertised as `revocation_endpoint` in SMART discovery. Entra cannot natively revoke access tokens, so this provides the revocation behavior. Use a distributed (Redis) cache for multi-instance deployments. | EntraId |
+| `/api/appConsentInfo` | GET, POST | Reads and narrows the authenticated user's delegated grants for the consent picker. On POST, grants are looked up server-side for the signed-in user and requesting app; client-supplied grant IDs are ignored, so a user can only change their own consent. Requires Function managed-identity Graph permissions. | EntraId |
+| `/api/block-access-token` | POST | Revokes an access token or a refresh token. The body is the raw token (max 32 KB). Access tokens must pass signature, issuer, audience and lifetime validation; refresh tokens must have been issued through this gateway. Revoked access tokens are rejected with 401 on FHIR and bulk export requests, and revoked refresh tokens with 400 on `/token`. Advertised as `revocation_endpoint` in SMART discovery. Use a distributed (Redis) cache for multi-instance deployments. | EntraId |
 | `/{fhir-path}` | FHIR methods | Proxies FHIR traffic, enforces the gateway token blocklist, and rewrites selected discovery and capability responses. | EntraId |
 | `/Group/{id}/$export` | GET | Starts an asynchronous FHIR Bulk Data group export and forces output into a client-specific container. | EntraId |
 | `/_operations/export/{id}` | GET, DELETE | Polls or cancels an export job through the gateway. | EntraId |
@@ -143,7 +143,7 @@ Application settings on the Function App (set automatically by Bicep):
 | `AZURE_BackendServiceKeyVaultStore` | backend services | Key Vault name (or vault URI) hosting backend client registrations. Empty disables backend services on the gateway. |
 | `AZURE_ConsentPickerAudience` | optional | Audience used by the consent picker when acquiring its API token. Blank derives `api://<ContextAppClientId>`. |
 | `AZURE_ExportStorageBlobUri` | bulk export | Blob service URI used to stream FHIR Bulk Data export files. Blank disables gateway bulk-export handling. |
-| `AZURE_Debug` | optional | Includes internal error details in responses when `true`. The sample Bicep currently enables it for diagnostics; set it to `false` before using the deployment outside controlled testing. |
+| `AZURE_Debug` | optional | Defaults to `false` in Bicep, with no deployment prompt. For temporary troubleshooting, set it to `true` in the Function App's environment variables in Azure Portal and apply (restarts the app). Debug mode can expose sensitive information in responses and logs; disable it immediately afterward. Infrastructure redeployment resets it to `false`. |
 
 `AZURE_CacheConnectionString` points to a separately provisioned service; the Bicep deployment does not create Redis.
 
@@ -254,9 +254,19 @@ sequenceDiagram
 
 ## 9. Token revocation
 
-The gateway advertises `/api/block-access-token` as the SMART `revocation_endpoint`. The caller posts the raw token. The gateway derives a revocation key and stores it in the same cache abstraction used for launch context. Subsequent FHIR requests through the gateway proxy are rejected with `401` when their token is blocklisted.
+The gateway advertises `/api/block-access-token` as the SMART `revocation_endpoint`. The caller posts the raw token (up to 32 KB); possession of the genuine token is the authorization to revoke it.
 
-Revocation is enforced by the gateway, not by the upstream FHIR service or IdP. Clients that call the FHIR service directly bypass this check. For multi-instance deployments, configure `AZURE_CacheConnectionString` so all gateway instances share revocation state.
+- **Access tokens** are accepted only after the gateway validates their signature, issuer, audience and lifetime. The revocation entry is keyed by the token's `uti`/`jti` and expires 5 minutes after the token does.
+- **Refresh tokens** are opaque, so the gateway remembers a SHA-256 hash of every refresh token returned through its `/token` endpoint for 24 hours (Entra's refresh-token lifetime for single-page apps). Only a remembered refresh token can be revoked, and its revocation lasts until that 24-hour window ends.
+- Any other input is rejected with `400` and nothing is stored.
+
+Revoked access tokens are rejected with `401` on FHIR and bulk export requests through the gateway. Revoked refresh tokens are rejected with `400` on refresh-token grants.
+
+Limitations:
+
+- Revocation is enforced by the gateway, not by the upstream FHIR service or IdP. Clients that call the FHIR service directly bypass this check.
+- Refresh tokens issued before this behavior was deployed, or more than 24 hours ago, cannot be revoked through the gateway. Entra can issue refresh tokens that live longer than 24 hours for non-browser apps; after 24 hours their gateway revocation also lapses.
+- Revocation state is stored with `IDistributedCache`. For multi-instance deployments, configure `AZURE_CacheConnectionString` so all gateway instances share it; otherwise it is process-local and lost on restart.
 
 ---
 

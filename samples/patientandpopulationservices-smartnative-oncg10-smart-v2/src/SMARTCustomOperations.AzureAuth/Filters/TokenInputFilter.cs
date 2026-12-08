@@ -137,7 +137,7 @@ namespace SMARTCustomOperations.AzureAuth.Filters
             }
             catch (Exception)
             {
-                FilterErrorEventArgs error = new(name: Name, id: Id, fatal: true, error: new ArgumentException($"Token request invalid. {tokenContext?.ToLogString() ?? context.ContentString}"), code: HttpStatusCode.BadRequest);
+                FilterErrorEventArgs error = new(name: Name, id: Id, fatal: true, error: new ArgumentException("Token request invalid."), code: HttpStatusCode.BadRequest);
                 OnFilterError?.Invoke(this, error);
                 return context.SetContextErrorBody(error, _configuration.Debug);
             }
@@ -150,7 +150,7 @@ namespace SMARTCustomOperations.AzureAuth.Filters
             {
                 try
                 {
-                    var refreshKey = RevocationKey.ForToken(refreshContext.RefreshToken);
+                    var refreshKey = RevocationKey.ForRefreshToken(refreshContext.RefreshToken);
                     if (await _tokenBlocklist.IsBlockedAsync(refreshKey))
                     {
                         _logger?.LogInformation("Rejecting refresh_token grant: refresh token has been revoked.");

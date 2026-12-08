@@ -3,61 +3,85 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-using Microsoft.AzureHealth.DataServices.Caching;
+using System.Globalization;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
-using SMARTCustomOperations.AzureAuth.Models;
 
 namespace SMARTCustomOperations.AzureAuth.Services
 {
     /// <summary>
-    /// Cache-backed token blocklist. Reuses the same <see cref="IJsonObjectCache"/> as the EHR
-    /// launch context cache, so it is in-memory by default and distributed (across instances and
-    /// restarts) when a Redis backing store is configured via AZURE_CacheConnectionString.
-    /// For reliable revocation on a multi-instance deployment, configure Redis.
+    /// Revocation store backed by <see cref="IDistributedCache"/> so each entry expires with its token.
+    /// In-memory by default; Redis-backed (shared across instances and restarts) when
+    /// AZURE_CacheConnectionString is configured.
     /// </summary>
     public sealed class TokenBlocklistService : ITokenBlocklistService
     {
-        private const string KeyPrefix = "revoked-token:";
+        // Matches Microsoft Entra's refresh-token lifetime for single-page (browser) apps.
+        public static readonly TimeSpan RefreshTokenRetention = TimeSpan.FromHours(24);
 
-        private readonly IJsonObjectCache _cache;
+        private const string RevokedPrefix = "revoked-token:";
+        private const string IssuedRefreshPrefix = "issued-refresh-token:";
+
+        private readonly IDistributedCache _cache;
         private readonly ILogger<TokenBlocklistService> _logger;
 
-        public TokenBlocklistService(IJsonObjectCache cache, ILogger<TokenBlocklistService> logger)
+        public TokenBlocklistService(IDistributedCache cache, ILogger<TokenBlocklistService> logger)
         {
             _cache = cache;
             _logger = logger;
         }
 
-        public async Task BlockAsync(string tokenId)
+        public async Task BlockAsync(string revocationKey, DateTimeOffset expiresUtc)
         {
-            if (string.IsNullOrWhiteSpace(tokenId))
+            ArgumentException.ThrowIfNullOrWhiteSpace(revocationKey);
+
+            if (expiresUtc <= DateTimeOffset.UtcNow)
             {
-                throw new ArgumentException("tokenId must be provided.", nameof(tokenId));
+                return;
             }
 
-            await _cache.AddAsync(KeyPrefix + tokenId, new BlockedTokenCacheObject());
-            _logger.LogInformation("Access token {TokenId} added to the revocation blocklist.", tokenId);
+            await _cache.SetStringAsync(
+                RevokedPrefix + revocationKey,
+                expiresUtc.ToString("O", CultureInfo.InvariantCulture),
+                new DistributedCacheEntryOptions { AbsoluteExpiration = expiresUtc });
+            _logger.LogInformation("Revocation key {RevocationKey} blocked until {ExpiresUtc}.", revocationKey, expiresUtc);
         }
 
-        public async Task<bool> IsBlockedAsync(string tokenId)
+        public async Task<bool> IsBlockedAsync(string revocationKey)
         {
-            if (string.IsNullOrWhiteSpace(tokenId))
+            if (string.IsNullOrWhiteSpace(revocationKey))
             {
                 return false;
             }
 
             try
             {
-                var entry = await _cache.GetAsync<BlockedTokenCacheObject>(KeyPrefix + tokenId);
-                return entry is not null && entry.Blocked;
+                return await _cache.GetStringAsync(RevokedPrefix + revocationKey) is not null;
             }
             catch (Exception ex)
             {
                 // Fail open on cache errors (do not block legitimate traffic on a cache hiccup),
                 // but log so operators can see it.
-                _logger.LogWarning(ex, "Blocklist lookup failed for token {TokenId}; treating as not blocked.", tokenId);
+                _logger.LogWarning(ex, "Blocklist lookup failed for revocation key {RevocationKey}; treating as not blocked.", revocationKey);
                 return false;
             }
+        }
+
+        public async Task RegisterRefreshTokenAsync(string refreshToken)
+        {
+            var expiresUtc = DateTimeOffset.UtcNow.Add(RefreshTokenRetention);
+            await _cache.SetStringAsync(
+                IssuedRefreshPrefix + RevocationKey.ForRefreshToken(refreshToken),
+                expiresUtc.ToString("O", CultureInfo.InvariantCulture),
+                new DistributedCacheEntryOptions { AbsoluteExpiration = expiresUtc });
+        }
+
+        public async Task<DateTimeOffset?> GetRefreshTokenExpiryAsync(string refreshToken)
+        {
+            var value = await _cache.GetStringAsync(IssuedRefreshPrefix + RevocationKey.ForRefreshToken(refreshToken));
+            return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var expiresUtc)
+                ? expiresUtc
+                : null;
         }
     }
 }

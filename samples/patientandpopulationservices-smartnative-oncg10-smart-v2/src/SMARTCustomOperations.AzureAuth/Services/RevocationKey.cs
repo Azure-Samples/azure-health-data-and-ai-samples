@@ -10,27 +10,21 @@ using System.Text;
 namespace SMARTCustomOperations.AzureAuth.Services
 {
     /// <summary>
-    /// Derives a stable blocklist key for a token. JWT access tokens are keyed by their unique
-    /// token id ("uti", or "jti"); opaque tokens (e.g. Entra refresh tokens, which are not JWTs)
-    /// are keyed by a SHA-256 hash of the token string. The same derivation is used when blocking a
-    /// token and when checking it, so access-token and refresh-token revocation both resolve
-    /// consistently.
+    /// Derives stable revocation keys. Access tokens are keyed by their unique token id ("uti", or
+    /// "jti"), falling back to a SHA-256 hash of the token. Refresh tokens are opaque and always keyed
+    /// by hash. The same derivation is used when registering, blocking and checking a token.
+    /// Claims are read without validation here, so callers must only write a revocation entry for an
+    /// access token after validating it.
     /// </summary>
     public static class RevocationKey
     {
-        public static string ForToken(string token)
+        public static string ForAccessToken(string token)
         {
-            if (string.IsNullOrWhiteSpace(token))
-            {
-                throw new ArgumentException("token must be provided.", nameof(token));
-            }
+            ArgumentException.ThrowIfNullOrWhiteSpace(token);
 
             var handler = new JwtSecurityTokenHandler();
             if (handler.CanReadToken(token))
             {
-                // Entra refresh tokens can superficially look like a 3-part JWT (CanReadToken==true)
-                // but fail to actually parse. Treat any parse failure as "opaque" and fall through
-                // to hashing rather than throwing.
                 try
                 {
                     var jwt = handler.ReadJwtToken(token);
@@ -43,11 +37,21 @@ namespace SMARTCustomOperations.AzureAuth.Services
                 }
                 catch
                 {
-                    // Not a real JWT — fall through to hash-based key.
+                    // Not a parseable JWT; fall through to the hash-based key.
                 }
             }
 
-            // Opaque token (or JWT without uti/jti): key by hash of the token string.
+            return Hash(token);
+        }
+
+        public static string ForRefreshToken(string token)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(token);
+            return Hash(token);
+        }
+
+        private static string Hash(string token)
+        {
             var hash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
             return "sha256:" + Convert.ToHexString(hash).ToLowerInvariant();
         }
