@@ -3,8 +3,9 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-using Microsoft.AzureHealth.DataServices.Caching;
+using Microsoft.AzureHealth.DataServices.Caching.StorageProviders;
 using Microsoft.Extensions.Logging;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -18,27 +19,35 @@ namespace SMARTCustomOperations.AzureAuth.UnitTests.Services
     {
         private const string UserId = "90847c2a-e29d-4d2f-9f54-c5b4d3f26471";
         private const string ClientId = "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA";
-        private const string CacheKey = "90847c2a-e29d-4d2f-9f54-c5b4d3f26471:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+        private const string LaunchKey = "90847c2a-e29d-4d2f-9f54-c5b4d3f26471:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+        private const string RefreshToken = "refresh-token-1";
+        private const string RequestId = "00000000-0000-0000-0000-000000000002";
 
-        private static readonly string Callout = new JObject
+        private readonly InMemoryStore _store = new();
+
+        private PatientClaimService CreateService(bool enabled = true, ICacheBackingStoreProvider? store = null) =>
+            new(
+                new AzureAuthOperationsConfig { PatientClaimProviderAppId = enabled ? "22222222-2222-2222-2222-222222222222" : null },
+                store ?? _store,
+                Substitute.For<ILogger<PatientClaimService>>());
+
+        private static string Callout(string userId = UserId, string clientId = ClientId, string correlationId = "00000000-0000-0000-0000-000000000001") => new JObject
         {
             ["type"] = "microsoft.graph.authenticationEvent.tokenIssuanceStart",
             ["data"] = new JObject
             {
                 ["authenticationContext"] = new JObject
                 {
-                    ["correlationId"] = "00000000-0000-0000-0000-000000000001",
-                    ["clientServicePrincipal"] = new JObject { ["appId"] = ClientId },
+                    ["correlationId"] = correlationId,
+                    ["clientServicePrincipal"] = new JObject { ["appId"] = clientId },
                     ["resourceServicePrincipal"] = new JObject { ["appId"] = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" },
-                    ["user"] = new JObject { ["id"] = UserId },
+                    ["user"] = new JObject { ["id"] = userId },
                 },
             },
         }.ToString();
 
-        private readonly IJsonObjectCache _cache = Substitute.For<IJsonObjectCache>();
-
-        private PatientClaimService CreateService() =>
-            new(new AzureAuthOperationsConfig(), _cache, Substitute.For<ILogger<PatientClaimService>>());
+        private Task AddLaunch(string? patientClaim, double ageMinutes = 0, string key = LaunchKey) =>
+            _store.AddAsync(key, new LaunchCacheObject { PatientClaim = patientClaim, CreatedOn = DateTimeOffset.UtcNow.AddMinutes(-ageMinutes) });
 
         [Theory]
         [InlineData("Practitioner/abc", "123", "123")]
@@ -61,9 +70,9 @@ namespace SMARTCustomOperations.AzureAuth.UnitTests.Services
         [Fact]
         public async Task GivenAFreshLaunchForTheUserAndClient_WhenCalledOut_ThenPatientClaimIsReturned()
         {
-            _cache.GetAsync<LaunchCacheObject>(CacheKey).Returns(new LaunchCacheObject { PatientClaim = "123", CreatedOn = DateTimeOffset.UtcNow });
+            await AddLaunch("123");
 
-            var claims = await CreateService().GetClaimsAsync(Callout);
+            var claims = await CreateService().GetClaimsAsync(Callout());
 
             Assert.Equal("123", Assert.Single(claims).Value);
             Assert.Equal("patient", claims.Keys.Single());
@@ -72,26 +81,23 @@ namespace SMARTCustomOperations.AzureAuth.UnitTests.Services
         [Fact]
         public async Task GivenNoLaunch_WhenCalledOut_ThenNoClaimIsReturned()
         {
-            _cache.GetAsync<LaunchCacheObject>(Arg.Any<string>()).Returns((LaunchCacheObject)null!);
-
-            Assert.Empty(await CreateService().GetClaimsAsync(Callout));
+            Assert.Empty(await CreateService().GetClaimsAsync(Callout()));
         }
 
         [Fact]
         public async Task GivenALaunchCachedForAnotherClient_WhenCalledOut_ThenNoClaimIsReturned()
         {
-            _cache.GetAsync<LaunchCacheObject>(Arg.Any<string>()).Returns((LaunchCacheObject)null!);
-            _cache.GetAsync<LaunchCacheObject>($"{UserId}:another-client").Returns(new LaunchCacheObject { PatientClaim = "123", CreatedOn = DateTimeOffset.UtcNow });
+            await AddLaunch("123", key: $"{UserId}:another-client");
 
-            Assert.Empty(await CreateService().GetClaimsAsync(Callout));
+            Assert.Empty(await CreateService().GetClaimsAsync(Callout()));
         }
 
         [Fact]
         public async Task GivenAnExpiredLaunch_WhenCalledOut_ThenNoClaimIsReturned()
         {
-            _cache.GetAsync<LaunchCacheObject>(CacheKey).Returns(new LaunchCacheObject { PatientClaim = "123", CreatedOn = DateTimeOffset.UtcNow.AddMinutes(-11) });
+            await AddLaunch("123", ageMinutes: 11);
 
-            Assert.Empty(await CreateService().GetClaimsAsync(Callout));
+            Assert.Empty(await CreateService().GetClaimsAsync(Callout()));
         }
 
         [Theory]
@@ -99,17 +105,19 @@ namespace SMARTCustomOperations.AzureAuth.UnitTests.Services
         [InlineData("Patient/123")]
         public async Task GivenALaunchWithoutAValidPatientClaim_WhenCalledOut_ThenNoClaimIsReturned(string? patientClaim)
         {
-            _cache.GetAsync<LaunchCacheObject>(CacheKey).Returns(new LaunchCacheObject { PatientClaim = patientClaim, CreatedOn = DateTimeOffset.UtcNow });
+            await AddLaunch(patientClaim);
 
-            Assert.Empty(await CreateService().GetClaimsAsync(Callout));
+            Assert.Empty(await CreateService().GetClaimsAsync(Callout()));
         }
 
         [Fact]
-        public async Task GivenTheCacheFails_WhenCalledOut_ThenNoClaimIsReturnedAndNothingIsThrown()
+        public async Task GivenTheStoreFails_WhenCalledOut_ThenNoClaimIsReturnedAndNothingIsThrown()
         {
-            _cache.GetAsync<LaunchCacheObject>(Arg.Any<string>()).ThrowsAsync(new TimeoutException());
+            var failingStore = Substitute.For<ICacheBackingStoreProvider>();
+            failingStore.GetAsync<PatientClaimRecord>(Arg.Any<string>()).ThrowsAsync(new TimeoutException());
+            failingStore.GetAsync<LaunchCacheObject>(Arg.Any<string>()).ThrowsAsync(new TimeoutException());
 
-            Assert.Empty(await CreateService().GetClaimsAsync(Callout));
+            Assert.Empty(await CreateService(store: failingStore).GetClaimsAsync(Callout()));
         }
 
         [Theory]
@@ -119,6 +127,101 @@ namespace SMARTCustomOperations.AzureAuth.UnitTests.Services
         public async Task GivenAnUnusableCalloutBody_WhenCalledOut_ThenNoClaimIsReturnedAndNothingIsThrown(string body)
         {
             Assert.Empty(await CreateService().GetClaimsAsync(body));
+        }
+
+        [Fact]
+        public async Task GivenARefreshOfARememberedGrant_WhenCalledOutWithItsRequestId_ThenThePatientClaimIsReturned()
+        {
+            var service = CreateService();
+            await service.RememberGrantAsync(UserId, ClientId, "123", RefreshToken);
+
+            Assert.True(await service.PrepareRefreshAsync(RefreshToken, RequestId));
+
+            Assert.Equal("123", Assert.Single(await service.GetClaimsAsync(Callout(correlationId: RequestId))).Value);
+        }
+
+        [Fact]
+        public async Task GivenARefreshInFlight_WhenCalledOutForAnotherRequest_ThenNoClaimIsReturned()
+        {
+            var service = CreateService();
+            await service.RememberGrantAsync(UserId, ClientId, "123", RefreshToken);
+            await service.PrepareRefreshAsync(RefreshToken, RequestId);
+
+            Assert.Empty(await service.GetClaimsAsync(Callout()));
+        }
+
+        [Fact]
+        public async Task GivenARefreshInFlight_WhenCalledOutForAnotherUser_ThenNoClaimIsReturned()
+        {
+            var service = CreateService();
+            await service.RememberGrantAsync(UserId, ClientId, "123", RefreshToken);
+            await service.PrepareRefreshAsync(RefreshToken, RequestId);
+
+            Assert.Empty(await service.GetClaimsAsync(Callout(userId: "11111111-1111-1111-1111-111111111111", correlationId: RequestId)));
+        }
+
+        [Fact]
+        public async Task GivenARefreshInFlightAndANewLaunchForAnotherPatient_WhenCalledOutForTheRefresh_ThenTheGrantsPatientIsReturned()
+        {
+            var service = CreateService();
+            await service.RememberGrantAsync(UserId, ClientId, "123", RefreshToken);
+            await service.PrepareRefreshAsync(RefreshToken, RequestId);
+            await AddLaunch("456");
+
+            Assert.Equal("123", Assert.Single(await service.GetClaimsAsync(Callout(correlationId: RequestId))).Value);
+            Assert.Equal("456", Assert.Single(await service.GetClaimsAsync(Callout())).Value);
+        }
+
+        [Fact]
+        public async Task GivenARefreshThatWasAnswered_WhenCalledOutAgain_ThenNoClaimIsReturned()
+        {
+            var service = CreateService();
+            await service.RememberGrantAsync(UserId, ClientId, "123", RefreshToken);
+            await service.PrepareRefreshAsync(RefreshToken, RequestId);
+
+            await service.ReleaseRefreshAsync(RequestId);
+
+            Assert.Empty(await service.GetClaimsAsync(Callout(correlationId: RequestId)));
+        }
+
+        [Fact]
+        public async Task GivenAnUnknownRefreshToken_WhenPrepared_ThenNothingIsStaged()
+        {
+            var service = CreateService();
+            await service.RememberGrantAsync(UserId, ClientId, "123", RefreshToken);
+            var keysBefore = _store.Keys.ToList();
+
+            Assert.False(await service.PrepareRefreshAsync("another-refresh-token", RequestId));
+            Assert.Equal(keysBefore, _store.Keys.ToList());
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("Patient/123")]
+        public async Task GivenAnAccessTokenWithoutAValidPatientClaim_WhenGrantRemembered_ThenNothingIsStored(string? patientClaim)
+        {
+            await CreateService().RememberGrantAsync(UserId, ClientId, patientClaim, RefreshToken);
+
+            Assert.Empty(_store.Keys);
+        }
+
+        [Fact]
+        public async Task GivenAGrant_WhenRemembered_ThenTheRefreshTokenItselfIsNotStored()
+        {
+            await CreateService().RememberGrantAsync(UserId, ClientId, "123", RefreshToken);
+
+            Assert.DoesNotContain(RefreshToken, _store.Dump());
+        }
+
+        [Fact]
+        public async Task GivenTheProviderIsNotConfigured_WhenGrantRememberedAndRefreshPrepared_ThenNothingIsStored()
+        {
+            var service = CreateService(enabled: false);
+
+            await service.RememberGrantAsync(UserId, ClientId, "123", RefreshToken);
+
+            Assert.False(await service.PrepareRefreshAsync(RefreshToken, RequestId));
+            Assert.Empty(_store.Keys);
         }
 
         [Fact]
@@ -138,6 +241,31 @@ namespace SMARTCustomOperations.AzureAuth.UnitTests.Services
             var response = JObject.Parse(PatientClaimService.BuildResponse(new Dictionary<string, string>()));
 
             Assert.Empty((JObject)response["data"]!["actions"]![0]!["claims"]!);
+        }
+
+        // Stores JSON strings, as the Redis provider of the toolkit does.
+        private sealed class InMemoryStore : ICacheBackingStoreProvider
+        {
+            private readonly Dictionary<string, string> _items = new();
+
+            public IEnumerable<string> Keys => _items.Keys;
+
+            public string Dump() => string.Join("\n", _items.Select(x => x.Key + "=" + x.Value));
+
+            public Task AddAsync<T>(string key, T value)
+            {
+                _items[key] = JsonConvert.SerializeObject(value);
+                return Task.CompletedTask;
+            }
+
+            public Task AddAsync(string key, object value) => AddAsync<object>(key, value);
+
+            public Task<T> GetAsync<T>(string key) =>
+                Task.FromResult(_items.TryGetValue(key, out string? json) ? JsonConvert.DeserializeObject<T>(json)! : default(T)!);
+
+            public Task<string> GetAsync(string key) => Task.FromResult(_items.TryGetValue(key, out string? json) ? json : null!);
+
+            public Task<bool> RemoveAsync(string key) => Task.FromResult(_items.Remove(key));
         }
     }
 }

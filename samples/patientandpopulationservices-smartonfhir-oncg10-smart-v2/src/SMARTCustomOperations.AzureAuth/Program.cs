@@ -105,6 +105,7 @@ namespace SMARTCustomOperations.AzureAuth
                     // Add toolkit elements
                     services.AddInputFilter(typeof(AuthorizeInputFilter));
                     services.AddInputFilter(typeof(TokenInputFilter));
+                    services.AddInputFilter(typeof(PatientClaimRefreshInputFilter));
                     services.AddInputFilter(typeof(AppConsentInfoInputFilter));
                     services.AddInputFilter(typeof(ContextCacheInputFilter));
 

@@ -23,13 +23,15 @@ namespace SMARTCustomOperations.AzureAuth.Filters
         private readonly ILogger _logger;
         private readonly AzureAuthOperationsConfig _configuration;
         private readonly ContextCacheService _cacheService;
+        private readonly PatientClaimService _patientClaimService;
         private readonly string _id;
 
-        public TokenOutputFilter(ILogger<TokenOutputFilter> logger, AzureAuthOperationsConfig configuration, ContextCacheService cacheService)
+        public TokenOutputFilter(ILogger<TokenOutputFilter> logger, AzureAuthOperationsConfig configuration, ContextCacheService cacheService, PatientClaimService patientClaimService)
         {
             _logger = logger;
             _configuration = configuration;
             _cacheService = cacheService;
+            _patientClaimService = patientClaimService;
             _id = Guid.NewGuid().ToString();
         }
 
@@ -84,7 +86,13 @@ namespace SMARTCustomOperations.AzureAuth.Filters
                     {
                         _logger?.LogWarning($"No launch information found in cache for user {tokenResponse.UserId}");
                     }
+
+                    // Microsoft Entra ID asks the patient claim provider again when this refresh token is redeemed.
+                    // Remember the patient it put in this access token so the refreshed token gets the same one.
+                    await _patientClaimService.RememberGrantAsync(tokenResponse.UserId, tokenResponse.AppId, tokenResponse.PatientClaim, tokenResponse.RefreshToken);
                 }
+
+                await _patientClaimService.ReleaseRefreshAsync(context.Headers.FirstOrDefault(x => x.Name == PatientClaimService.RequestIdHeaderName)?.Value);
 
                 if (tokenResponse.TryGetIdToken(out string id_token))
                 {

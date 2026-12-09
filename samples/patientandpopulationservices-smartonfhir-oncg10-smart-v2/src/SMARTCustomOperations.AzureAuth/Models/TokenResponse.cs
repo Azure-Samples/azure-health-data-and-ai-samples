@@ -92,6 +92,24 @@ namespace SMARTCustomOperations.AzureAuth.Models
             }
         }
 
+        // The "patient" claim of the access token, when it has exactly one.
+        public string? PatientClaim
+        {
+            get
+            {
+                if (!_tokenResponseDict.ContainsKey("access_token"))
+                {
+                    return null;
+                }
+
+                JwtSecurityToken parsedAccessToken = new JwtSecurityToken(_tokenResponseDict["access_token"].ToString());
+                var patientClaims = parsedAccessToken.Claims.Where(x => x.Type == "patient").ToList();
+                return patientClaims.Count == 1 ? patientClaims[0].Value : null;
+            }
+        }
+
+        public string? RefreshToken => _tokenResponseDict.TryGetValue("refresh_token", out object? refreshToken) ? refreshToken?.ToString() : null;
+
         public void AddCustomProperty(string key, object value)
         {
             _tokenResponseDict[key] = value;
