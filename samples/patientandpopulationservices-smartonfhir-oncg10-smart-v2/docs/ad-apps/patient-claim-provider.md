@@ -60,7 +60,10 @@ The endpoint is disabled until `PatientClaimProviderAppId` is configured, so exi
 
 Complete the [sample deployment](../deployment.md) first, including the FHIR Resource application and the `fhirUser` mapping.
 
-You need the Application Administrator (or Global Administrator) role.
+You need:
+
+- the Application Administrator (or Global Administrator) role;
+- the `Microsoft.Graph.Authentication` PowerShell module (`Install-Module Microsoft.Graph.Authentication -Scope CurrentUser`). The scripts sign in to Microsoft Graph interactively and ask for consent to manage applications, custom authentication extensions, authentication event listeners and claims mapping policies. The Azure CLI cannot be used here, because its Microsoft Graph token cannot manage custom authentication extensions. The first sign-in adds the **Microsoft Graph Command Line Tools** enterprise application to your tenant if it is not there yet.
 
 1. Create the custom claims provider. This registers an application for the endpoint, the custom authentication extension and the `patient` entry of the claims mapping policy. It does not switch anything on yet.
 
@@ -74,7 +77,7 @@ You need the Application Administrator (or Global Administrator) role.
     pwsh ./scripts/Configure-PatientClaimProvider.ps1
     ```
 
-    If the Azure CLI is signed in to more than one tenant, add `-TenantId <tenant id>`.
+    The script signs in to the home tenant of your account by default. To use another tenant, add `-TenantId <tenant id>`.
 
 1. Deploy the endpoint with the application id the script saved in your environment (`PatientClaimProviderAppId`).
     ```

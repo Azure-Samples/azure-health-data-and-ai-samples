@@ -11,7 +11,9 @@
     The listener is only created once the endpoint is deployed and enabled, because Microsoft Entra ID
     stops issuing tokens for the FHIR Resource application when the endpoint fails.
 
-    Requires the Application Administrator (or Global Administrator) role.
+    Requires the Application Administrator (or Global Administrator) role and the Microsoft.Graph.Authentication
+    PowerShell module. The script signs in to Microsoft Graph interactively, because the Azure CLI cannot be
+    granted the permissions needed to manage custom authentication extensions.
     See docs/ad-apps/patient-claim-provider.md.
 #>
 param (
@@ -22,7 +24,7 @@ param (
     [Parameter(Mandatory=$false)]
     [string]$PatientClaimEndpoint,
 
-    # Only needed when the Azure CLI is signed in to more than one tenant.
+    # Tenant to sign in to. Defaults to the home tenant of the account you sign in with.
     [Parameter(Mandatory=$false)]
     [string]$TenantId
 )
@@ -53,13 +55,13 @@ function Add-PatientClaimToPolicyDefinition {
 function Invoke-Graph {
     param ([string]$Method = "Get", [string]$Path, $Body)
 
-    $request = @{ Method = $Method; Uri = "$GRAPH$Path"; Headers = @{ Authorization = "Bearer $script:TOKEN" } }
+    $request = @{ Method = $Method; Uri = "$GRAPH$Path"; OutputType = "PSObject" }
     if ($null -ne $Body) {
         $request.Body = ($Body | ConvertTo-Json -Depth 10 -Compress)
         $request.ContentType = "application/json"
     }
 
-    Invoke-RestMethod @request
+    Invoke-MgGraphRequest @request
 }
 
 if ([string]::IsNullOrWhiteSpace($FhirResourceAppId) -or [string]::IsNullOrWhiteSpace($PatientClaimEndpoint)) {
@@ -93,14 +95,29 @@ if (-not $PatientClaimEndpoint) {
     exit 1
 }
 
-$tokenArguments = @("account", "get-access-token", "--resource-type", "ms-graph", "--query", "accessToken", "--output", "tsv")
-if ($TenantId) {
-    $tokenArguments += @("--tenant", $TenantId)
+if (-not (Get-Module -ListAvailable -Name Microsoft.Graph.Authentication)) {
+    Write-Error "The Microsoft.Graph.Authentication module is required. Install it with 'Install-Module Microsoft.Graph.Authentication -Scope CurrentUser'. Exiting."
+    exit 1
 }
 
-$script:TOKEN = $(az @tokenArguments)
-if (-not $script:TOKEN) {
-    Write-Error "Could not get a Microsoft Graph token from the Azure CLI. Run 'az login' first. Exiting."
+$connectArguments = @{
+    Scopes = @(
+        "Application.ReadWrite.All",
+        "AppRoleAssignment.ReadWrite.All",
+        "CustomAuthenticationExtension.ReadWrite.All",
+        "EventListener.ReadWrite.All",
+        "Policy.Read.All",
+        "Policy.ReadWrite.ApplicationConfiguration"
+    )
+    NoWelcome = $true
+}
+if ($TenantId) {
+    $connectArguments.TenantId = $TenantId
+}
+
+Connect-MgGraph @connectArguments
+if (-not (Get-MgContext)) {
+    Write-Error "Sign-in to Microsoft Graph did not complete. Exiting."
     exit 1
 }
 
