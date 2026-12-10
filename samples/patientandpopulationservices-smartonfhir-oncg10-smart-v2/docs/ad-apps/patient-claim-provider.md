@@ -6,7 +6,7 @@
 # Patient Claim Provider (optional)
 
 > [!IMPORTANT]
-> This feature has been run against Microsoft Entra ID and an Azure Health Data Services FHIR service for a first launch, but not yet for everything. See [What has been verified](#what-has-been-verified) and try it in a test tenant first.
+> This feature has been run against Microsoft Entra ID and an Azure Health Data Services FHIR service in one test deployment. See [What has been verified](#what-has-been-verified) for what that covered and what it did not, and try it in a test tenant first.
 
 ## Why
 
@@ -108,26 +108,31 @@ A service principal can have one claims mapping policy. The script adds `patient
 1. Decode the access token from the token response. It should contain one `patient` claim with the launched patient's id next to the Practitioner `fhirUser`.
 1. Request the launched patient and another patient from the FHIR Server with that token.
 
+The access tokens of this sample list every scope the user has consented to for the application, not only the scopes of the current request. The FHIR Server rejects a token that holds both patient-level and user-level scopes ("SMART clinical scopes must use a single context"), so use a test application that has only been granted one kind.
+
 If sign-in fails after step 3 of the setup, open **Microsoft Entra ID** → **Enterprise applications** → **Sign-in logs**, select the sign-in and look at the **Authentication Events** tab. The Function App logs `Patient claim lookup ...` and `Patient claim callout handled ...` for every call.
 
 ## What has been verified
 
-Observed in one deployment of this sample (`enableVNetSupport=false`) with a practitioner test user:
+Observed in one deployment of this sample (`enableVNetSupport=false`, Function Apps on a Consumption plan) with one test user:
 
-- With the provider off, an EHR launch with `patient/Patient.read` gives an access token without a `patient` claim, and the FHIR service answers `400`: "Patient-level SMART scopes require a single valid patient resource id in the patient claim, or a Patient-valued fhirUser claim when the patient claim is absent."
-- With the provider on, the same launch gives a **v1 access token** with a single `patient` claim holding the launched patient's id, next to the Practitioner `fhirUser`. `requestedAccessTokenVersion` did not have to be changed. The FHIR service then returns the launched patient, answers `404` for another patient, and a `Patient` search returns only the launched patient.
-- The token the Auth Context Frontend sends to `/context-cache` carries `fhirUser`, so the practitioner check works.
-- Microsoft Entra ID calls the provider when the code is redeemed and again when the refresh token is redeemed. It does not call it for the application's authorize request. It does call it when the Auth Context Frontend itself signs the user in; no launch exists then and no claim is returned.
-- The calls took between 0.4 and 1.1 seconds on a Function App instance that had not served the endpoint before, and about 10 milliseconds afterwards, against the 2 second timeout.
-- `Configure-PatientClaimProvider.ps1` extends a claims mapping policy that was created through Microsoft Graph.
+- **Provider off.** An EHR launch by a practitioner with `patient/Patient.read` gives an access token without a `patient` claim, and the FHIR service answers `400`: "Patient-level SMART scopes require a single valid patient resource id in the patient claim, or a Patient-valued fhirUser claim when the patient claim is absent."
+- **Provider on.** The same launch gives a **v1 access token** with a single `patient` claim holding the launched patient's id, next to the Practitioner `fhirUser`. `requestedAccessTokenVersion` did not have to be changed. The FHIR service returns the launched patient, answers `404` for another patient, and a `Patient` search returns only the launched patient. A later launch for a different patient gets that patient.
+- **Refresh.** Refreshed tokens keep the claim, also when the rotated refresh token is used and when the token request and the provider call are served by different Function App instances.
+- **When the provider is called.** When the code is redeemed and whenever a refresh token is redeemed; not for the application's authorize request. It is also called when the Auth Context Frontend signs the user in; no launch exists then and no claim is returned.
+- **No launch.** A sign-in without a launch a few minutes after a launch by the same user and application gets no claim, and neither do its refreshed tokens.
+- **Not a practitioner.** A user whose `fhirUser` is a Patient gets no claim from a launch that names another patient, and can only read their own record.
+- **User-level scopes.** With `user/Patient.rs` the practitioner sees the same patients whether or not the token carries the `patient` claim.
+- **A slow launch.** A launch redeemed 11 minutes after it was started got no claim (see `PatientClaimMaxAgeMinutes` above).
+- **Timing.** Provider calls took 0.4 to 1.1 seconds on a Function App instance that had not served the endpoint before and about 10 milliseconds afterwards, against the 2 second timeout. Of 24 completed calls, three took longer than a second. Twice Microsoft Entra ID abandoned a first attempt after 0.7 seconds and its second attempt succeeded.
+- **Scripts.** `Configure-PatientClaimProvider.ps1` (both passes) and `Remove-PatientClaimProvider.ps1`, from a clean state, against a claims mapping policy that was created through Microsoft Graph.
 
-Not yet verified:
+Not verified:
 
-- **The refresh handling described above in a deployment.** It is covered by unit tests only. In particular, that Microsoft Entra ID uses the `client-request-id` header of the token request as the correlation id of the call has not been observed yet.
-- Whether a `patient` claim changes what **user-level scopes** (`user/...`) return. The provider cannot see the requested scopes, so it returns the claim for every launch by a practitioner.
-- A launch by a user who is not a practitioner, and a sign-in without a launch, while the provider is on.
-- Whether a claims mapping policy created through the portal's **Attributes & Claims** page can be extended by the script.
-- `Remove-PatientClaimProvider.ps1`.
+- Extending a claims mapping policy that was created through the portal's **Attributes & Claims** page.
+- A deployment with `enableVNetSupport=true`.
+- The Inferno (g)(10) test suite.
+- Two launches of the same application by the same user at the same time.
 ## Remove
 
 Windows:

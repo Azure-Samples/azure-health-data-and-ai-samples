@@ -187,7 +187,22 @@ if ($extension) {
 }
 else {
     Write-Host "Creating custom authentication extension..."
-    $extension = Invoke-Graph -Method Post -Path "/identity/customAuthenticationExtensions" -Body $extensionBody
+
+    # A new application registration and its service principal can take a moment to become visible to this API.
+    $notReplicated = "AppIdNotFound|ResourceIdNotFoundInIdentifierUris|PermissionNotFoundInApp|ResourceServicePrincipalNotFound"
+    for ($attempt = 1; -not $extension; $attempt++) {
+        try {
+            $extension = Invoke-Graph -Method Post -Path "/identity/customAuthenticationExtensions" -Body $extensionBody
+        }
+        catch {
+            if ($attempt -ge 9 -or "$_" -notmatch $notReplicated) {
+                throw
+            }
+
+            Write-Host "The new application registration is not visible yet. Trying again in 10 seconds..."
+            Start-Sleep -Seconds 10
+        }
+    }
 }
 
 # Claims mapping policy. A service principal can have one policy, so an existing one (fhirUser) is extended.
