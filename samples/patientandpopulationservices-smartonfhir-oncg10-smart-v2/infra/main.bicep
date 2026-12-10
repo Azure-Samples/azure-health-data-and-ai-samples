@@ -52,6 +52,9 @@ param logAnalyticsName string = ''
 @description('Deploy sample with Virtual Network')
 param enableVNetSupport bool
 
+@description('Client ID of the app registration that protects the patient claim endpoint called by the Microsoft Entra custom claims provider. Leave blank to keep the endpoint disabled.')
+param PatientClaimProviderAppId string = ''
+
 // end optional configuration parameters
 
 var nameClean = replace(name, '-', '')
@@ -173,6 +176,7 @@ module authCustomOperation './app/authCustomOperation.bicep' = {
     redisApiVersion: redis.outputs.redisApiVersion
     redisCacheHostName: redis.outputs.redisCacheHostName
     enableVNetSupport: enableVNetSupport
+    patientClaimProviderAppId: PatientClaimProviderAppId
   }
 }
 
@@ -305,6 +309,7 @@ output ContextAppClientId string = ContextAppClientId
 output CacheConnectionString string = authCustomOperation.outputs.cacheConnectionString
 
 output AzureAuthCustomOperationManagedIdentityId string = authCustomOperation.outputs.functionAppPrincipalId
+output PatientClaimProviderEndpoint string = '${authCustomOperation.outputs.functionAppUrl}/patient-claim'
 
 output REACT_APP_AAD_APP_CLIENT_ID string = ContextAppClientId
 output REACT_APP_AAD_APP_TENANT_ID string = tenantId

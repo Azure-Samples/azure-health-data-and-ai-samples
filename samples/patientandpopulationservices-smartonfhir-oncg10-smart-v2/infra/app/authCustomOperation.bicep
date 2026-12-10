@@ -39,6 +39,9 @@ param redisCacheHostName string
 param redisApiVersion string
 param enableVNetSupport bool
 
+@description('Client ID of the app registration that protects the patient claim endpoint. The endpoint is disabled when blank.')
+param patientClaimProviderAppId string = ''
+
 @description('Name for the Function App to deploy the SDK custom operations to.')
 var authCustomOperationsFunctionAppName = '${name}-aad-func'
 
@@ -116,6 +119,7 @@ resource authCustomOperationAppSettings 'Microsoft.Web/sites/config@2020-12-01' 
     AZURE_BackendServiceKeyVaultStore: backendServiceVaultName
     AZURE_ContextAppClientId: contextAadApplicationId
     AZURE_CacheConnectionString: redisConnectionString
+    AZURE_PatientClaimProviderAppId: patientClaimProviderAppId
     AZURE_Debug: 'true'
   }
 }

@@ -103,8 +103,21 @@ namespace SMARTCustomOperations.AzureAuth.Filters
                 return context.SetContextErrorBody(error, _configuration.Debug);
             }
 
-            // Set the launch cache object in the cache
-            await _cacheService.SetLaunchCacheObjectAsync(userId, launchCacheObject);
+            // Set the launch cache object in the cache. PatientClaim and CreatedOn are decided here and never taken from the caller.
+            string? launchPatient = null;
+            try
+            {
+                launchCacheObject.LaunchProperties?.TryGetValue(PatientClaimService.PatientClaimName, out launchPatient);
+            }
+            catch (JsonException)
+            {
+                _logger?.LogWarning("Launch parameter could not be parsed. No patient claim will be issued for this launch.");
+            }
+
+            launchCacheObject.PatientClaim = PatientClaimService.ResolvePatientClaim(userPrincipal.FindFirst("fhirUser")?.Value, launchPatient);
+            launchCacheObject.CreatedOn = DateTimeOffset.UtcNow;
+
+            await _cacheService.SetLaunchCacheObjectAsync(ContextCacheService.GetLaunchCacheKey(userId, launchCacheObject.ClientId), launchCacheObject);
 
             // Set a HTTP status code so the binding isn't executed.
             context.ContentString = string.Empty;

@@ -23,13 +23,15 @@ namespace SMARTCustomOperations.AzureAuth.Filters
         private readonly ILogger _logger;
         private readonly AzureAuthOperationsConfig _configuration;
         private readonly ContextCacheService _cacheService;
+        private readonly PatientClaimService _patientClaimService;
         private readonly string _id;
 
-        public TokenOutputFilter(ILogger<TokenOutputFilter> logger, AzureAuthOperationsConfig configuration, ContextCacheService cacheService)
+        public TokenOutputFilter(ILogger<TokenOutputFilter> logger, AzureAuthOperationsConfig configuration, ContextCacheService cacheService, PatientClaimService patientClaimService)
         {
             _logger = logger;
             _configuration = configuration;
             _cacheService = cacheService;
+            _patientClaimService = patientClaimService;
             _id = Guid.NewGuid().ToString();
         }
 
@@ -62,7 +64,15 @@ namespace SMARTCustomOperations.AzureAuth.Filters
                 // Add launch information from cache if exists
                 if (tokenResponse.UserId is not null)
                 {
-                    var cachedLaunchInfo = await _cacheService.GetLaunchCacheObjectAsync(tokenResponse.UserId);
+                    // Launches are cached per client application. Fall back to the user-only key written by older frontends.
+                    var launchCacheKey = ContextCacheService.GetLaunchCacheKey(tokenResponse.UserId, tokenResponse.AppId);
+                    var cachedLaunchInfo = await _cacheService.GetLaunchCacheObjectAsync(launchCacheKey);
+                    if (cachedLaunchInfo is null && launchCacheKey != tokenResponse.UserId)
+                    {
+                        launchCacheKey = tokenResponse.UserId;
+                        cachedLaunchInfo = await _cacheService.GetLaunchCacheObjectAsync(launchCacheKey);
+                    }
+
                     if (cachedLaunchInfo?.LaunchProperties is not null)
                     {
                         foreach (var launchProperty in cachedLaunchInfo.LaunchProperties)
@@ -70,13 +80,19 @@ namespace SMARTCustomOperations.AzureAuth.Filters
                             tokenResponse.AddCustomProperty(launchProperty.Key, launchProperty.Value);
                         }
 
-                        await _cacheService.RemoveLaunchCacheObjectAsync(tokenResponse.UserId);
+                        await _cacheService.RemoveLaunchCacheObjectAsync(launchCacheKey);
                     }
                     else if (_configuration.Debug)
                     {
                         _logger?.LogWarning($"No launch information found in cache for user {tokenResponse.UserId}");
                     }
+
+                    // Microsoft Entra ID asks the patient claim provider again when this refresh token is redeemed.
+                    // Remember the patient it put in this access token so the refreshed token gets the same one.
+                    await _patientClaimService.RememberGrantAsync(tokenResponse.UserId, tokenResponse.AppId, tokenResponse.PatientClaim, tokenResponse.RefreshToken);
                 }
+
+                await _patientClaimService.ReleaseRefreshAsync(context.Headers.FirstOrDefault(x => x.Name == PatientClaimService.RequestIdHeaderName)?.Value);
 
                 if (tokenResponse.TryGetIdToken(out string id_token))
                 {

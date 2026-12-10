@@ -243,6 +243,10 @@ Follow the directions on the [Inferno Test App Registration Page](./ad-apps/infe
 - Backend Service Client
 - Standalone Patient App (Public Client)
 
+### Optional: add the launch patient to the access token
+
+An EHR launch by a practitioner with patient-level scopes (for example `patient/Patient.read`) needs a `patient` claim in the access token. Follow the directions on the [Patient Claim Provider Page](./ad-apps/patient-claim-provider.md) to have Microsoft Entra ID add it.
+
 ## 8. Testing Backend Service flow manually
 
 The backend service flow in SMART on FHIR is designed for system-to-system communication, where no user interaction is required. It uses the **client credentials grant** to authorize a backend client (such as a service or scheduled job) to access FHIR resources securely. In this implementation, we register a confidential client, generate a signed JWT (client assertion) using a private key, and exchange it for an access token. This token is then used to interact with protected FHIR APIs such as performing a bulk data export through Azure API Management.

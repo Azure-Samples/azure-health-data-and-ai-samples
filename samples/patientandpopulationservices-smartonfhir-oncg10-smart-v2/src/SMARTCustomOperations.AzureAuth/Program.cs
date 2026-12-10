@@ -81,6 +81,11 @@ namespace SMARTCustomOperations.AzureAuth
                     });
                     services.AddScoped<ContextCacheService>();
 
+                    // Custom claims provider endpoint for the launch patient
+                    services.AddSingleton<IPatientClaimTokenValidator>(sp =>
+                        new PatientClaimTokenValidator(config, sp.GetRequiredService<ILogger<PatientClaimTokenValidator>>()));
+                    services.AddScoped<PatientClaimService>();
+
                     //services.AddSingleton<IConnectionMultiplexer>(sp => 
                     //    ConnectionMultiplexer.Connect(config.CacheConnectionString));
 
@@ -100,6 +105,7 @@ namespace SMARTCustomOperations.AzureAuth
                     // Add toolkit elements
                     services.AddInputFilter(typeof(AuthorizeInputFilter));
                     services.AddInputFilter(typeof(TokenInputFilter));
+                    services.AddInputFilter(typeof(PatientClaimRefreshInputFilter));
                     services.AddInputFilter(typeof(AppConsentInfoInputFilter));
                     services.AddInputFilter(typeof(ContextCacheInputFilter));
 

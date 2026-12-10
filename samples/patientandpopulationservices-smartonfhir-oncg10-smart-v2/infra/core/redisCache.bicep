@@ -3,51 +3,37 @@ param location string
 
 param apiManagementServiceName string
 
-@description('Specify the pricing tier of the new Azure Redis Cache.')
-@allowed([
-  'Basic'
-  'Standard'
-  'Premium'
-])
-param redisCacheSKU string = 'Basic'
+@description('Specify the SKU of the new Azure Managed Redis instance.')
+param redisCacheSKU string = 'Balanced_B0'
 
-@description('Specify the family for the sku. C = Basic/Standard, P = Premium.')
-@allowed([
-  'C'
-  'P'
-])
-param redisCacheFamily string = 'C'
-
-@description('Specify the size of the new Azure Redis Cache instance. Valid values: for C (Basic/Standard) family (0, 1, 2, 3, 4, 5, 6), for P (Premium) family (1, 2, 3, 4)')
-@allowed([
-  0
-  1
-  2
-  3
-  4
-  5
-  6
-])
-param redisCacheCapacity int = 0
-
-@description('Specify a boolean value that indicates whether to allow access via non-SSL ports.')
-param enableNonSslPort bool = false
-
-
-resource redisCache 'Microsoft.Cache/Redis@2022-06-01' = {
+// Azure Cache for Redis is retired for new instances, so the sample deploys Azure Managed Redis.
+resource redisCache 'Microsoft.Cache/redisEnterprise@2025-07-01' = {
   name: '${apiManagementServiceName}-cache'
   location: location
+  sku: {
+    name: redisCacheSKU
+  }
   properties: {
-    enableNonSslPort: enableNonSslPort
     minimumTlsVersion: '1.2'
-    sku: {
-      capacity: redisCacheCapacity
-      family: redisCacheFamily
-      name: redisCacheSKU
-    }
+    highAvailability: 'Disabled'
+    publicNetworkAccess: 'Enabled'
   }
 }
 
-output redisApiVersion string = redisCache.apiVersion
-output redisCacheHostName string = redisCache.properties.hostName
-output redisCacheId string = redisCache.id
+resource redisDatabase 'Microsoft.Cache/redisEnterprise/databases@2025-07-01' = {
+  parent: redisCache
+  name: 'default'
+  properties: {
+    clientProtocol: 'Encrypted'
+    port: 10000
+    clusteringPolicy: 'EnterpriseCluster'
+    evictionPolicy: 'VolatileLRU'
+    // The sample connects with connection strings that contain an access key.
+    accessKeysAuthentication: 'Enabled'
+  }
+}
+
+// Access keys are listed on the database, and clients connect on the database port.
+output redisApiVersion string = redisDatabase.apiVersion
+output redisCacheHostName string = '${redisCache.properties.hostName}:${redisDatabase.properties.port}'
+output redisCacheId string = redisDatabase.id

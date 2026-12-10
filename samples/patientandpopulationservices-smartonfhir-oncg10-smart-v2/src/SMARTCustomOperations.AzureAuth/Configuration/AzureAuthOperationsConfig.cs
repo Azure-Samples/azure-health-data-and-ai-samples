@@ -76,6 +76,13 @@ namespace SMARTCustomOperations.AzureAuth.Configuration
 
         public string? CacheContainer { get; set; }
 
+        // Application (client) id of the app registration that protects the patient-claim endpoint
+        // called by the Microsoft Entra custom claims provider. The endpoint is disabled when empty.
+        public string? PatientClaimProviderAppId { get; set; }
+
+        // How long after an EHR launch the cached patient may still be emitted as the "patient" claim.
+        public int PatientClaimMaxAgeMinutes { get; set; } = 10;
+
         public void Validate()
         {
             if (string.IsNullOrEmpty(ApiManagementHostName))

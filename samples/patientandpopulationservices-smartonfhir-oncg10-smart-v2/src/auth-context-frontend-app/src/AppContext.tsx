@@ -41,6 +41,7 @@ export interface AppConsentInfo {
 export interface CacheInfo {
   userId: string
   launch: string
+  clientId?: string
 }
 
 // Detailed scope information.
@@ -130,7 +131,8 @@ function useProvideAppContext() {
     // save launch parameter in backend cache somewhere
     const cacheInfo: CacheInfo = {
       userId: userId,
-      launch: launch
+      launch: launch,
+      clientId: applicationId
     }
     await saveCacheString(cacheInfo);
   }

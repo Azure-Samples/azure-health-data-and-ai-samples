@@ -7,6 +7,8 @@
 
 The fhirUser claim mapping informs the calling application of the user's FHIR id through the identity token and it informs the FHIR Server the user's id through the access token. This claims mapping needs to be setup for the FHIR Resource application *and* each SMART client application that will be getting an identity token and expecting the `fhirUser` claim.
 
+The optional [Patient Claim Provider](./patient-claim-provider.md) adds a `patient` claim to the same claims mapping policy of the FHIR Resource application. Set up the `fhirUser` mapping first.
+
 ### Configure fhirUser mapping to token
 
 In the Azure Portal under Microsoft Entra ID, select Enterprise Applications. Search for the target application created previously. You also can find the enterprise application by clicking the `Managed application in local directory` link from the App Registrations page. Once you are in the enterprise application, select the **Single Sign-On** option in the left-hand menu and open the **Attributes & Claims** section.

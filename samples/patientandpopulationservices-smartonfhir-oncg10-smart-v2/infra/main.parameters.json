@@ -23,6 +23,9 @@
     "ContextAppClientId": {
       "value": "${ContextAppClientId}"
     },
+    "PatientClaimProviderAppId": {
+      "value": "${PatientClaimProviderAppId=}"
+    },
     "existingresourcegroupname": {
       "value": ""
     },

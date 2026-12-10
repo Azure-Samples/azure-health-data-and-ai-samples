@@ -92,6 +92,8 @@ Azure Health Data Services needs some modification to the capability statement a
     User/App ->> FHIR: Request Resources
 ```
 
+The launch context is returned in the token response. The access token itself does not contain the launch patient unless the optional [Patient Claim Provider](./ad-apps/patient-claim-provider.md) is configured. It is needed when a practitioner launches an app with patient-level scopes.
+
 ## Standalone Launch
 
 SMART standalone launch refers to when an app launches from outside an EHR session. Generally these are patient facing apps since patients often do not access an EHR to view their data (patients could have EHR launch apps from an EHR patient portal). This flow often relies on user input for establishing the correct context for the SMART application since there is no session data to pull from. There are two potential scenarios where an EHR application may need to gather input from the user:
